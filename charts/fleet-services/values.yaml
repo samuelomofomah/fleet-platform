@@ -1,6 +1,6 @@
 image:
   repository: fleet-services
-  tag: "1.0.0"   # changing this line in Git is a deployment
+  tag: "1.0.1"   # changing this line in Git is a deployment
 
 kafka:
   cluster: fleet-kafka
