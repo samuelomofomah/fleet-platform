@@ -1,0 +1,46 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: telemetry
+  labels:
+    strimzi.io/cluster: fleet-kafka
+spec:
+  partitions: 6
+  replicas: 3
+  config:
+    min.insync.replicas: 2
+    retention.ms: 86400000
+---
+# ingest may write telemetry and nothing else.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: ingest
+  labels:
+    strimzi.io/cluster: fleet-kafka
+spec:
+  authentication:
+    type: tls
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: telemetry, patternType: literal}
+        operations: [Write, Describe]
+---
+# fleet-state may read telemetry and nothing else.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: fleet-state
+  labels:
+    strimzi.io/cluster: fleet-kafka
+spec:
+  authentication:
+    type: tls
+  authorization:
+    type: simple
+    acls:
+      - resource: {type: topic, name: telemetry, patternType: literal}
+        operations: [Read, Describe]
+      - resource: {type: group, name: fleet-state, patternType: prefix}
+        operations: [Read]

@@ -1,0 +1,83 @@
+{
+  "_comment": "depends_on = what this component cannot work without. patch_priority.py walks it backwards to find blast radius.",
+  "components": {
+    "customers": {
+      "image_match": [],
+      "internet_facing": false,
+      "depends_on": [
+        "gateway"
+      ]
+    },
+    "gateway": {
+      "image_match": [
+        "envoyproxy/envoy"
+      ],
+      "internet_facing": true,
+      "depends_on": [
+        "ingest"
+      ]
+    },
+    "gateway-controller": {
+      "image_match": [
+        "envoyproxy/gateway"
+      ],
+      "internet_facing": false,
+      "depends_on": []
+    },
+    "ingest": {
+      "image_match": [
+        "fleet-services"
+      ],
+      "internet_facing": true,
+      "depends_on": [
+        "kafka"
+      ]
+    },
+    "fleet-state": {
+      "image_match": [
+        "fleet-services"
+      ],
+      "internet_facing": false,
+      "depends_on": [
+        "kafka"
+      ]
+    },
+    "kafka": {
+      "image_match": [
+        "strimzi/kafka"
+      ],
+      "internet_facing": false,
+      "depends_on": []
+    },
+    "kafka-operator": {
+      "image_match": [
+        "strimzi/operator"
+      ],
+      "internet_facing": false,
+      "depends_on": []
+    },
+    "argocd": {
+      "image_match": [
+        "argoproj/argocd"
+      ],
+      "internet_facing": false,
+      "depends_on": []
+    },
+    "prometheus": {
+      "image_match": [
+        "prometheus/prometheus"
+      ],
+      "internet_facing": false,
+      "depends_on": []
+    },
+    "grafana": {
+      "image_match": [
+        "grafana/grafana"
+      ],
+      "internet_facing": false,
+      "depends_on": [
+        "prometheus"
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+image:
+  repository: fleet-services
+  tag: "1.0.0"   # changing this line in Git is a deployment
+
+kafka:
+  cluster: fleet-kafka
+  topic: telemetry
+
+services:
+  ingest:
+    module: fleet.ingest
+    replicas: 3
+    http: true
+  fleet-state:
+    module: fleet.state
+    replicas: 2
+    http: false

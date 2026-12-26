@@ -1,0 +1,10 @@
+.terraform/
+*.tfstate*
+*.tfvars
+certs/
+reports/
+__pycache__/
+.pytest_cache/
+.venv/
+.DS_Store
+platform/monitoring/tests/rules.generated.yaml

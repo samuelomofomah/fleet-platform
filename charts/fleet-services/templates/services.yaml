@@ -1,0 +1,142 @@
+{{- range $name, $svc := .Values.services }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: &labels
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/part-of: fleet-services
+spec:
+  replicas: {{ $svc.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $name }}
+      # Move off a dead node after 30s instead of the default 5 minutes.
+      tolerations:
+        - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+        - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+      containers:
+        - name: app
+          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+          imagePullPolicy: IfNotPresent
+          args: ["{{ $svc.module }}"]
+          env:
+            - {name: KAFKA_BOOTSTRAP, value: "{{ $.Values.kafka.cluster }}-kafka-bootstrap:9093"}
+            - {name: KAFKA_TLS, value: "true"}
+            - {name: TOPIC, value: "{{ $.Values.kafka.topic }}"}
+          ports:
+            - {name: metrics, containerPort: 9090}
+            {{- if $svc.http }}
+            - {name: http, containerPort: 8080}
+            {{- end }}
+          {{- if $svc.http }}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 3
+            failureThreshold: 1
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+          {{- else }}
+          readinessProbe:
+            httpGet: {path: /metrics, port: metrics}
+          {{- end }}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: cluster-ca, mountPath: /certs/cluster, readOnly: true}
+            - {name: user-cert, mountPath: /certs/user, readOnly: true}
+      volumes:
+        - name: cluster-ca
+          secret:
+            secretName: {{ $.Values.kafka.cluster }}-cluster-ca-cert
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: user-cert
+          secret:
+            secretName: {{ $name }}   # created by Strimzi from the KafkaUser
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+---
+# Only Prometheus, and Envoy for HTTP services, may open connections to these pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports: [{port: 9090}]
+    {{- if $svc.http }}
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: envoy-gateway-system}
+      ports: [{port: 8080}]
+    {{- end }}
+{{- if $svc.http }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+{{- end }}
+{{- end }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: fleet-services
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: fleet-services
+  podMetricsEndpoints:
+    - {port: metrics, interval: 15s}

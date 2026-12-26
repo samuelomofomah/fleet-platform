@@ -1,0 +1,77 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual
+  labels:
+    strimzi.io/cluster: fleet-kafka
+spec:
+  replicas: 3
+  # Combined roles keep the lab small. Production would separate them.
+  roles: [controller, broker]
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: 2Gi
+        kraftMetadata: shared
+        deleteClaim: true
+  jvmOptions:
+    "-Xms": 384m
+    "-Xmx": 384m
+  resources:
+    requests: {cpu: 100m, memory: 768Mi}
+    limits: {memory: 1Gi}
+  template:
+    pod:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              strimzi.io/cluster: fleet-kafka
+              strimzi.io/pool-name: dual
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: fleet-kafka
+spec:
+  kafka:
+    # Upgrade drill: change version first, metadataVersion only after it is proven.
+    version: 4.3.2
+    metadataVersion: 4.3-IV0
+    rack:
+      topologyKey: topology.kubernetes.io/zone
+    authorization:
+      type: simple
+    listeners:
+      - name: tls
+        port: 9093
+        type: internal
+        tls: true
+        authentication:
+          type: tls
+        networkPolicyPeers:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/part-of: fleet-services
+    config:
+      # Three copies, two must confirm: one broker can be down with no data loss.
+      default.replication.factor: 3
+      min.insync.replicas: 2
+      offsets.topic.replication.factor: 3
+      transaction.state.log.replication.factor: 3
+      transaction.state.log.min.isr: 2
+      auto.create.topics.enable: false
+    metricsConfig:
+      type: strimziMetricsReporter
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}
+  # Publishes consumer lag.
+  extraMetrics:
+    topicRegex: telemetry
+    groupRegex: ".*"
+    prometheusEndpoint: {}

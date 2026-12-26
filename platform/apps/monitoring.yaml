@@ -1,0 +1,41 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 96.10.0
+    helm:
+      releaseName: monitoring
+      valuesObject:
+        # Pick up monitors and rules from every namespace.
+        prometheus:
+          prometheusSpec:
+            podMonitorSelectorNilUsesHelmValues: false
+            serviceMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            retention: 2d
+            resources:
+              requests: {cpu: 100m, memory: 400Mi}
+        grafana:
+          sidecar:
+            dashboards: {enabled: true, searchNamespace: ALL}
+        # kind binds these to localhost, so scraping them only raises false alerts.
+        kubeEtcd: {enabled: false}
+        kubeScheduler: {enabled: false}
+        kubeControllerManager: {enabled: false}
+        kubeProxy: {enabled: false}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true, SkipDryRunOnMissingResource=true]
+    # Apps that need another app's CRDs fail at first, then succeed on a retry.
+    retry:
+      limit: 15
+      backoff: {duration: 15s, factor: 2, maxDuration: 2m}

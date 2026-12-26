@@ -1,0 +1,49 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: fleet-slo
+spec:
+  groups:
+    # SLO: 99.5% of telemetry requests do not end in a 5xx, measured at the
+    # gateway so it still counts when the service behind it is completely down.
+    - name: slo-recording
+      rules:
+        - record: fleet:gateway_error_ratio:rate5m
+          expr: |
+            (sum(rate(envoy_http_downstream_rq_xx{envoy_response_code_class="5",envoy_http_conn_manager_prefix=~"https?-.*"}[5m])) or vector(0))
+            / (sum(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix=~"https?-.*"}[5m])) > 0)
+        - record: fleet:gateway_error_ratio:rate1h
+          expr: |
+            (sum(rate(envoy_http_downstream_rq_xx{envoy_response_code_class="5",envoy_http_conn_manager_prefix=~"https?-.*"}[1h])) or vector(0))
+            / (sum(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix=~"https?-.*"}[1h])) > 0)
+    - name: fleet-alerts
+      rules:
+        # 14.4x burn spends 2% of a 30-day error budget in one hour.
+        - alert: TelemetryErrorBudgetFastBurn
+          expr: fleet:gateway_error_ratio:rate5m > (14.4 * 0.005) and fleet:gateway_error_ratio:rate1h > (14.4 * 0.005)
+          for: 2m
+          labels: {severity: page}
+          annotations:
+            summary: Telemetry requests are failing fast enough to page
+            runbook: docs/runbooks.md#telemetryerrorbudgetfastburn
+        - alert: KafkaUnderReplicated
+          expr: sum(kafka_server_replicamanager_underreplicatedpartitions) > 0
+          for: 5m
+          labels: {severity: ticket}
+          annotations:
+            summary: "{{ $value }} partitions are missing a copy; one more broker loss stops writes"
+            runbook: docs/runbooks.md#kafkaunderreplicated
+        - alert: KafkaBrokerMissing
+          expr: (count(up{namespace="fleet",pod=~"fleet-kafka-dual-.*"} == 1) or vector(0)) < 3
+          for: 2m
+          labels: {severity: page}
+          annotations:
+            summary: "Only {{ $value }} of 3 Kafka brokers are up"
+            runbook: docs/runbooks.md#kafkabrokermissing
+        - alert: ConsumerLagHigh
+          expr: sum by (consumergroup) (kafka_consumergroup_lag{consumergroup="fleet-state"}) > 1000
+          for: 5m
+          labels: {severity: ticket}
+          annotations:
+            summary: "{{ $labels.consumergroup }} is {{ $value }} readings behind"
+            runbook: docs/runbooks.md#consumerlaghigh

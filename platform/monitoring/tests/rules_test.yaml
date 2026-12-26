@@ -1,0 +1,44 @@
+# Run with: make test-rules
+rule_files: [rules.generated.yaml]
+evaluation_interval: 1m
+tests:
+  - name: 10% errors pages, and the alert carries its runbook
+    interval: 1m
+    input_series:
+      - {series: 'envoy_http_downstream_rq_xx{envoy_response_code_class="2",envoy_http_conn_manager_prefix="http-10443"}', values: '0+540x90'}
+      - {series: 'envoy_http_downstream_rq_xx{envoy_response_code_class="5",envoy_http_conn_manager_prefix="http-10443"}', values: '0+60x90'}
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: TelemetryErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: Telemetry requests are failing fast enough to page
+              runbook: docs/runbooks.md#telemetryerrorbudgetfastburn
+  - name: 0.1% errors stays quiet
+    interval: 1m
+    input_series:
+      - {series: 'envoy_http_downstream_rq_xx{envoy_response_code_class="2",envoy_http_conn_manager_prefix="http-10443"}', values: '0+999x90'}
+      - {series: 'envoy_http_downstream_rq_xx{envoy_response_code_class="5",envoy_http_conn_manager_prefix="http-10443"}', values: '0+1x90'}
+    alert_rule_test:
+      - {eval_time: 70m, alertname: TelemetryErrorBudgetFastBurn, exp_alerts: []}
+  - name: no traffic is not an outage
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - {eval_time: 70m, alertname: TelemetryErrorBudgetFastBurn, exp_alerts: []}
+  - name: one of three brokers down pages
+    interval: 1m
+    input_series:
+      - {series: 'up{namespace="fleet",pod="fleet-kafka-dual-0"}', values: '1x20'}
+      - {series: 'up{namespace="fleet",pod="fleet-kafka-dual-1"}', values: '1x20'}
+      - {series: 'up{namespace="fleet",pod="fleet-kafka-dual-2"}', values: '1x5 0x15'}
+    alert_rule_test:
+      - {eval_time: 5m, alertname: KafkaBrokerMissing, exp_alerts: []}
+      - eval_time: 12m
+        alertname: KafkaBrokerMissing
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: Only 2 of 3 Kafka brokers are up
+              runbook: docs/runbooks.md#kafkabrokermissing
