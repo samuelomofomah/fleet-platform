@@ -41,6 +41,22 @@ Needs Docker with 10 GB of memory, and `kind kubectl helm trivy` (Terraform for 
 | Kafka 4.3.2 to 4.4.0 | | | | |
 | Worker node stopped | | | | |
 
+## Patch drill: before and after
+
+Rebuilt the service image on a current Python base image and deployed it through Argo CD.
+Scanned with Trivy on 26 December 2026, then ranked with `scripts/patch_priority.py`.
+
+| | Old image (1.0.0) | New image (1.0.1) |
+|---|---|---|
+| P0, patch today | 0 | 0 |
+| P1, within 72 hours | 10 | 0 |
+| P2, monthly cycle | 46 | 21 |
+| P3, track | 263 | 119 |
+| **Total** | **319** | **140** |
+| Fixable P1 and P2 | 40 | 5 |
+
+The old base image was chosen on purpose, to practise the patching process.
+
 ## Limits
 
 - Kafka brokers share the controller role to fit on a laptop.
