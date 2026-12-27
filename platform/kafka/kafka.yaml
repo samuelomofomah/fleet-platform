@@ -40,7 +40,7 @@ metadata:
 spec:
   kafka:
     # Upgrade drill: change version first, metadataVersion only after it is proven.
-    version: 4.3.2
+    version: 4.4.0
     metadataVersion: 4.3-IV0
     rack:
       topologyKey: topology.kubernetes.io/zone
